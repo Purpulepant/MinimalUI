@@ -4,6 +4,7 @@
     - Определение ролей по Backpack (Knife/Revolver)
     - Панель с убийцей и шерифом (копирование ника)
     - Исправлено закрытие окна
+    - Исправлена ошибка ClipboardService
 ]]
 
 pcall(function()
@@ -16,7 +17,33 @@ local UserInputService = game:GetService("UserInputService")
 local Mouse = Player:GetMouse()
 local CoreGui = game:GetService("CoreGui")
 local StarterGui = game:GetService("StarterGui")
-local ClipboardService = game:GetService("ClipboardService")  -- Для копирования
+
+-- Проверяем наличие ClipboardService (не во всех экзекьюторах есть)
+local hasClipboard = pcall(function()
+    return game:GetService("ClipboardService")
+end)
+
+local ClipboardService = hasClipboard and game:GetService("ClipboardService") or nil
+
+-- Функция копирования с запасным вариантом
+function CopyToClipboard(text)
+    if ClipboardService then
+        pcall(function()
+            ClipboardService:SetClipboard(text)
+            print("📋 Скопировано: " .. text)
+        end)
+    else
+        -- Запасной вариант: выводим в консоль
+        print("📋 [СКОПИРУЙТЕ ВРУЧНУЮ] " .. text)
+        -- Также пытаемся через setclipboard (если есть в экзекьюторе)
+        if setclipboard then
+            pcall(function()
+                setclipboard(text)
+                print("📋 Скопировано через setclipboard: " .. text)
+            end)
+        end
+    end
+end
 
 -- Удаляем старый GUI
 local oldGui = CoreGui:FindFirstChild("MM2ESP")
@@ -48,7 +75,7 @@ local isMinimized = false
 local isDragging = false
 local dragStart = nil
 local startPos = nil
-local guiClosed = false  -- Флаг закрытия
+local guiClosed = false
 
 -- Кеш ролей
 local roleCache = {}
@@ -140,7 +167,6 @@ local murdererLabel = nil
 local sheriffLabel = nil
 
 function CreateInfoPanel()
-    -- Панель с информацией
     infoPanel = Instance.new("Frame")
     infoPanel.Name = "InfoPanel"
     infoPanel.Size = UDim2.new(0, 250, 0, 80)
@@ -155,7 +181,6 @@ function CreateInfoPanel()
     panelCorner.CornerRadius = UDim.new(0, 6)
     panelCorner.Parent = infoPanel
     
-    -- Заголовок
     local title = Instance.new("TextLabel")
     title.Size = UDim2.new(1, 0, 0, 20)
     title.Position = UDim2.new(0, 0, 0, 0)
@@ -195,7 +220,6 @@ function CreateInfoPanel()
     murdererLabel.BorderSizePixel = 0
     murdererLabel.Parent = murdererFrame
     
-    -- Кнопка копирования ника убийцы
     local copyMurdererBtn = Instance.new("TextButton")
     copyMurdererBtn.Size = UDim2.new(0, 30, 1, -4)
     copyMurdererBtn.Position = UDim2.new(1, -35, 0, 2)
@@ -214,9 +238,7 @@ function CreateInfoPanel()
     
     copyMurdererBtn.MouseButton1Click:Connect(function()
         if currentMurderer then
-            ClipboardService:SetClipboard(currentMurderer.Name)
-            print("📋 Ник убийцы скопирован: " .. currentMurderer.Name)
-            -- Визуальный фидбек
+            CopyToClipboard(currentMurderer.Name)
             copyMurdererBtn.Text = "✅"
             task.wait(0.5)
             copyMurdererBtn.Text = "📋"
@@ -254,7 +276,6 @@ function CreateInfoPanel()
     sheriffLabel.BorderSizePixel = 0
     sheriffLabel.Parent = sheriffFrame
     
-    -- Кнопка копирования ника шерифа
     local copySheriffBtn = Instance.new("TextButton")
     copySheriffBtn.Size = UDim2.new(0, 30, 1, -4)
     copySheriffBtn.Position = UDim2.new(1, -35, 0, 2)
@@ -273,8 +294,7 @@ function CreateInfoPanel()
     
     copySheriffBtn.MouseButton1Click:Connect(function()
         if currentSheriff then
-            ClipboardService:SetClipboard(currentSheriff.Name)
-            print("📋 Ник шерифа скопирован: " .. currentSheriff.Name)
+            CopyToClipboard(currentSheriff.Name)
             copySheriffBtn.Text = "✅"
             task.wait(0.5)
             copySheriffBtn.Text = "📋"
@@ -785,7 +805,7 @@ MinimizeBtn.MouseButton1Click:Connect(function()
 end)
 
 -- ============================================
--- === ЗАКРЫТИЕ ОКНА (ИСПРАВЛЕНО) ===
+-- === ЗАКРЫТИЕ ОКНА ===
 -- ============================================
 
 CloseBtn.MouseButton1Click:Connect(function()
@@ -794,7 +814,6 @@ CloseBtn.MouseButton1Click:Connect(function()
     settings.shiftLockActive = false
     ToggleHitboxes(false)
     
-    -- Удаляем обводки
     for _, player in pairs(Players:GetPlayers()) do
         if player ~= Player then
             local highlight = player:FindFirstChild("ESP_Highlight")
@@ -804,12 +823,10 @@ CloseBtn.MouseButton1Click:Connect(function()
         end
     end
     
-    -- Удаляем информацию о ролях
     roleCache = {}
     currentMurderer = nil
     currentSheriff = nil
     
-    -- Удаляем GUI
     ScreenGui:Destroy()
     if StarterGuiCopy then StarterGuiCopy:Destroy() end
     
@@ -820,7 +837,6 @@ end)
 -- === ОБНОВЛЕНИЕ ===
 -- ============================================
 
--- Обновляем ESP
 RunService.Heartbeat:Connect(function()
     if guiClosed then return end
     if settings.espEnabled then
@@ -828,13 +844,11 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- Обновляем роли
 RunService.Stepped:Connect(function()
     if guiClosed then return end
     UpdateRoleCache()
 end)
 
--- Обновляем список игроков
 Players.PlayerAdded:Connect(function(player)
     if guiClosed then return end
     roleCache[player] = nil
@@ -849,7 +863,6 @@ Players.PlayerRemoving:Connect(function(player)
     UpdateRoleCache()
 end)
 
--- Подписываемся на изменения в Backpack
 for _, player in pairs(Players:GetPlayers()) do
     if player ~= Player then
         local backpack = player:FindFirstChild("Backpack")
@@ -877,10 +890,6 @@ UpdatePlayerList()
 UpdateRoleCache()
 UpdateESP()
 
--- ============================================
--- === ЗАПУСК ===
--- ============================================
-
 print("========================================")
 print("🔪 MM2 ESP + Shift Lock загружен!")
 print("========================================")
@@ -893,7 +902,6 @@ print("")
 print("🔍 Новая логика ролей:")
 print("   • Убийца = Knife в Backpack")
 print("   • Шериф = Revolver в Backpack")
-print("   • Роль определяется ПОСТОЯННО")
 print("")
 print("📌 Инфо-панель в левом верхнем углу:")
 print("   • Показывает убийцу и шерифа")
