@@ -3,8 +3,8 @@
     - Обводка Highlight вместо окон
     - Определение ролей по Backpack (Knife/Revolver)
     - Панель с убийцей и шерифом (копирование ника)
-    - Исправлено закрытие окна
-    - Исправлена ошибка ClipboardService
+    - Хитбокс удара ножа
+    - Очистка ролей при респавне
 ]]
 
 pcall(function()
@@ -18,30 +18,25 @@ local Mouse = Player:GetMouse()
 local CoreGui = game:GetService("CoreGui")
 local StarterGui = game:GetService("StarterGui")
 
--- Проверяем наличие ClipboardService (не во всех экзекьюторах есть)
+-- Проверяем ClipboardService
 local hasClipboard = pcall(function()
     return game:GetService("ClipboardService")
 end)
-
 local ClipboardService = hasClipboard and game:GetService("ClipboardService") or nil
 
--- Функция копирования с запасным вариантом
 function CopyToClipboard(text)
     if ClipboardService then
         pcall(function()
             ClipboardService:SetClipboard(text)
             print("📋 Скопировано: " .. text)
         end)
+    elseif setclipboard then
+        pcall(function()
+            setclipboard(text)
+            print("📋 Скопировано через setclipboard: " .. text)
+        end)
     else
-        -- Запасной вариант: выводим в консоль
         print("📋 [СКОПИРУЙТЕ ВРУЧНУЮ] " .. text)
-        -- Также пытаемся через setclipboard (если есть в экзекьюторе)
-        if setclipboard then
-            pcall(function()
-                setclipboard(text)
-                print("📋 Скопировано через setclipboard: " .. text)
-            end)
-        end
     end
 end
 
@@ -69,7 +64,7 @@ local settings = {
     shiftLockActive = false
 }
 
-local espHighlights = {}
+local espObjects = {}  -- Все объекты ESP (обводки + биллборды)
 local hitboxObjects = {}
 local isMinimized = false
 local isDragging = false
@@ -81,6 +76,10 @@ local guiClosed = false
 local roleCache = {}
 local currentMurderer = nil
 local currentSheriff = nil
+
+-- Для хитбокса удара
+local knifeHitbox = nil
+local knifeHitboxConnection = nil
 
 -- Цвета ролей
 local ROLE_COLORS = {
@@ -140,6 +139,15 @@ function GetPlayerRole(player)
     return role
 end
 
+-- Очистка ролей при респавне
+function ClearPlayerRole(player)
+    if player then
+        roleCache[player] = nil
+    end
+    UpdateRoleCache()
+    UpdateESP()
+end
+
 function UpdateRoleCache()
     currentMurderer = nil
     currentSheriff = nil
@@ -159,7 +167,221 @@ function UpdateRoleCache()
 end
 
 -- ============================================
--- === ИНФО ПАНЕЛЬ (УБИЙЦА И ШЕРИФ) ===
+-- === ESP (ОБВОДКА) ===
+-- ============================================
+
+function ClearESP()
+    -- Удаляем все объекты ESP
+    for _, obj in pairs(espObjects) do
+        if obj and obj:IsDescendantOf(game) then
+            obj:Destroy()
+        end
+    end
+    espObjects = {}
+    
+    -- Также удаляем Highlight и Billboard напрямую
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= Player then
+            local highlight = player:FindFirstChild("ESP_Highlight")
+            if highlight then highlight:Destroy() end
+            if player.Character then
+                local billboard = player.Character:FindFirstChild("ESP_Billboard")
+                if billboard then billboard:Destroy() end
+            end
+        end
+    end
+end
+
+function UpdateESP()
+    if guiClosed then return end
+    
+    -- Если ESP выключен - удаляем всё
+    if not settings.espEnabled then
+        ClearESP()
+        return
+    end
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= Player then
+            local character = player.Character
+            if not character then 
+                -- Если персонажа нет - удаляем старые объекты ESP
+                for i, obj in pairs(espObjects) do
+                    if obj and obj.Name == "ESP_Highlight_" .. player.Name then
+                        obj:Destroy()
+                        espObjects[i] = nil
+                    end
+                end
+                continue 
+            end
+            
+            -- Удаляем старую обводку
+            local oldHighlight = player:FindFirstChild("ESP_Highlight")
+            if oldHighlight then oldHighlight:Destroy() end
+            
+            -- Удаляем старый биллборд
+            local oldBillboard = character:FindFirstChild("ESP_Billboard")
+            if oldBillboard then oldBillboard:Destroy() end
+            
+            -- Создаём обводку
+            local highlight = Instance.new("Highlight")
+            highlight.Name = "ESP_Highlight"
+            highlight.Parent = character
+            highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+            highlight.OutlineTransparency = 0
+            highlight.FillTransparency = 0.7
+            
+            local role = GetPlayerRole(player)
+            highlight.FillColor = ROLE_COLORS[role] or Color3.fromRGB(255, 255, 255)
+            table.insert(espObjects, highlight)
+            
+            -- Создаём биллборд с именем и ролью
+            local billboard = Instance.new("BillboardGui")
+            billboard.Name = "ESP_Billboard"
+            billboard.Size = UDim2.new(0, 200, 0, 30)
+            billboard.StudsOffset = Vector3.new(0, 3.5, 0)
+            billboard.MaxDistance = 1000
+            billboard.AlwaysOnTop = true
+            billboard.Parent = character
+            table.insert(espObjects, billboard)
+            
+            local label = Instance.new("TextLabel")
+            label.Name = "InfoLabel"
+            label.Size = UDim2.new(1, 0, 1, 0)
+            label.BackgroundTransparency = 1
+            label.TextColor3 = Color3.fromRGB(255, 255, 255)
+            label.TextSize = 14
+            label.Font = Enum.Font.GothamBold
+            label.TextStrokeTransparency = 0.2
+            label.Parent = billboard
+            
+            local myRoot = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+            local targetRoot = character:FindFirstChild("HumanoidRootPart")
+            local dist = ""
+            if myRoot and targetRoot then
+                dist = " | " .. math.floor((targetRoot.Position - myRoot.Position).Magnitude) .. "м"
+            end
+            
+            local roleNames = {
+                Murderer = "🔪 Убийца",
+                Sheriff = "⭐ Шериф",
+                Innocent = "👤 Мирный"
+            }
+            label.Text = player.Name .. " " .. roleNames[role] .. dist
+            label.TextColor3 = ROLE_COLORS[role] or Color3.fromRGB(255, 255, 255)
+        end
+    end
+end
+
+-- ============================================
+-- === ХИТБОКС УДАРА НОЖА ===
+-- ============================================
+
+function CreateKnifeHitbox()
+    -- Удаляем старый хитбокс
+    if knifeHitbox then
+        knifeHitbox:Destroy()
+        knifeHitbox = nil
+    end
+    if knifeHitboxConnection then
+        knifeHitboxConnection:Disconnect()
+        knifeHitboxConnection = nil
+    end
+    
+    if not settings.hitboxEnabled then return end
+    
+    -- Ищем убийцу
+    local murderer = currentMurderer
+    if not murderer or not murderer.Character then return end
+    
+    -- Ищем нож в руках убийцы
+    local knife = nil
+    for _, child in pairs(murderer.Character:GetChildren()) do
+        if child:IsA("Tool") and (child.Name:lower():find("knife") or child.Name:lower():find("blade")) then
+            knife = child
+            break
+        end
+    end
+    
+    if not knife then return end
+    
+    -- Создаём хитбокс (сферу вокруг ножа)
+    local hitbox = Instance.new("Part")
+    hitbox.Name = "KnifeHitbox"
+    hitbox.Size = Vector3.new(8, 8, 8)
+    hitbox.Shape = Enum.PartType.Ball
+    hitbox.Material = Enum.Material.Neon
+    hitbox.BrickColor = BrickColor.new("Bright red")
+    hitbox.Transparency = 0.5
+    hitbox.Anchored = false
+    hitbox.CanCollide = false
+    hitbox.Parent = workspace
+    
+    -- Создаём свечение
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "HitboxHighlight"
+    highlight.Parent = hitbox
+    highlight.FillColor = Color3.fromRGB(255, 0, 0)
+    highlight.FillTransparency = 0.3
+    highlight.OutlineColor = Color3.fromRGB(255, 0, 0)
+    highlight.OutlineTransparency = 0
+    
+    knifeHitbox = hitbox
+    
+    -- Обновляем позицию хитбокса
+    knifeHitboxConnection = RunService.Heartbeat:Connect(function()
+        if not settings.hitboxEnabled or not knife or not knife.Parent then
+            if knifeHitbox then
+                knifeHitbox:Destroy()
+                knifeHitbox = nil
+            end
+            if knifeHitboxConnection then
+                knifeHitboxConnection:Disconnect()
+                knifeHitboxConnection = nil
+            end
+            return
+        end
+        
+        local handle = knife:FindFirstChild("Handle")
+        if handle then
+            hitbox.CFrame = handle.CFrame
+        else
+            hitbox.CFrame = knife.CFrame
+        end
+        
+        -- Меняем размер в зависимости от анимации (если есть)
+        if knife:FindFirstChild("AnimationTrack") then
+            local anim = knife.AnimationTrack
+            if anim.IsPlaying then
+                hitbox.Size = Vector3.new(12, 12, 12)
+            else
+                hitbox.Size = Vector3.new(8, 8, 8)
+            end
+        end
+    end)
+end
+
+function ToggleHitboxes(enabled)
+    settings.hitboxEnabled = enabled
+    
+    if enabled then
+        CreateKnifeHitbox()
+        print("🔪 Хитбокс удара включён")
+    else
+        if knifeHitbox then
+            knifeHitbox:Destroy()
+            knifeHitbox = nil
+        end
+        if knifeHitboxConnection then
+            knifeHitboxConnection:Disconnect()
+            knifeHitboxConnection = nil
+        end
+        print("🔪 Хитбокс удара выключен")
+    end
+end
+
+-- ============================================
+-- === ИНФО ПАНЕЛЬ ===
 -- ============================================
 
 local infoPanel = nil
@@ -321,97 +543,6 @@ function UpdateInfoPanel()
     else
         sheriffLabel.Text = "Шериф: Неизвестен"
         sheriffLabel.TextColor3 = Color3.fromRGB(100, 150, 255)
-    end
-end
-
--- ============================================
--- === ESP (ОБВОДКА) ===
--- ============================================
-
-function UpdateESP()
-    if guiClosed then return end
-    
-    for _, player in pairs(Players:GetPlayers()) do
-        if player ~= Player then
-            local character = player.Character
-            
-            local oldHighlight = player:FindFirstChild("ESP_Highlight")
-            if oldHighlight then oldHighlight:Destroy() end
-            
-            if settings.espEnabled and character then
-                local highlight = Instance.new("Highlight")
-                highlight.Name = "ESP_Highlight"
-                highlight.Parent = character
-                highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
-                highlight.OutlineTransparency = 0
-                highlight.FillTransparency = 0.7
-                
-                local role = GetPlayerRole(player)
-                highlight.FillColor = ROLE_COLORS[role] or Color3.fromRGB(255, 255, 255)
-                
-                local billboard = character:FindFirstChild("ESP_Billboard")
-                if not billboard then
-                    billboard = Instance.new("BillboardGui")
-                    billboard.Name = "ESP_Billboard"
-                    billboard.Size = UDim2.new(0, 200, 0, 30)
-                    billboard.StudsOffset = Vector3.new(0, 3.5, 0)
-                    billboard.MaxDistance = 1000
-                    billboard.AlwaysOnTop = true
-                    billboard.Parent = character
-                    
-                    local label = Instance.new("TextLabel")
-                    label.Name = "InfoLabel"
-                    label.Size = UDim2.new(1, 0, 1, 0)
-                    label.BackgroundTransparency = 1
-                    label.TextColor3 = Color3.fromRGB(255, 255, 255)
-                    label.TextSize = 14
-                    label.Font = Enum.Font.GothamBold
-                    label.TextStrokeTransparency = 0.2
-                    label.Parent = billboard
-                end
-                
-                local label = billboard:FindFirstChild("InfoLabel")
-                if label then
-                    local myRoot = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
-                    local targetRoot = character:FindFirstChild("HumanoidRootPart")
-                    local dist = ""
-                    if myRoot and targetRoot then
-                        dist = " | " .. math.floor((targetRoot.Position - myRoot.Position).Magnitude) .. "м"
-                    end
-                    
-                    local roleNames = {
-                        Murderer = "🔪 Убийца",
-                        Sheriff = "⭐ Шериф",
-                        Innocent = "👤 Мирный"
-                    }
-                    label.Text = player.Name .. " " .. roleNames[role] .. dist
-                    label.TextColor3 = ROLE_COLORS[role] or Color3.fromRGB(255, 255, 255)
-                end
-            end
-        end
-    end
-end
-
--- ============================================
--- === ХИТБОКСЫ ===
--- ============================================
-
-function ToggleHitboxes(enabled)
-    settings.hitboxEnabled = enabled
-    
-    for _, player in pairs(Players:GetPlayers()) do
-        if player ~= Player and player.Character then
-            local head = player.Character:FindFirstChild("Head")
-            if head then
-                if enabled then
-                    head.Size = Vector3.new(8, 8, 8)
-                    head.Mass = 1000
-                else
-                    head.Size = Vector3.new(2, 2, 2)
-                    head.Mass = 1
-                end
-            end
-        end
     end
 end
 
@@ -613,24 +744,20 @@ end
 -- ============================================
 
 -- ESP Toggle
-local espToggle = CreateToggle("👁️ ESP (обводка)", Color3.fromRGB(60, 60, 60), true, function(on)
+local espToggle = CreateToggle("👁️ ESP (обводка + имена)", Color3.fromRGB(60, 60, 60), true, function(on)
     settings.espEnabled = on
     if not on then
-        for _, player in pairs(Players:GetPlayers()) do
-            if player ~= Player then
-                local highlight = player:FindFirstChild("ESP_Highlight")
-                if highlight then highlight:Destroy() end
-                local billboard = player.Character and player.Character:FindFirstChild("ESP_Billboard")
-                if billboard then billboard:Destroy() end
-            end
-        end
+        ClearESP()
+    else
+        UpdateESP()
     end
-    UpdateESP()
+    print("ESP: " .. (on and "ВКЛ" or "ВЫКЛ"))
 end)
 
 -- Hitbox Toggle
-local hitboxToggle = CreateToggle("🎯 Hitbox (увеличенные головы)", Color3.fromRGB(60, 60, 60), false, function(on)
+local hitboxToggle = CreateToggle("🔪 Hitbox (зона удара ножа)", Color3.fromRGB(60, 60, 60), false, function(on)
     ToggleHitboxes(on)
+    print("Hitbox: " .. (on and "ВКЛ" or "ВЫКЛ"))
 end)
 
 -- Разделитель
@@ -736,8 +863,7 @@ clearShiftBtn.BackgroundColor3 = Color3.fromRGB(150, 50, 50)
 clearShiftBtn.Text = "❌ Сбросить Shift Lock"
 clearShiftBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 clearShiftBtn.TextSize = 13
-clearShiftBtn.Font = Enum.Font.GothamBold
-clearShiftBtn.BorderSizePixel = 0
+clearShiftBtn.Font = Enum.Font.GothamBoldclearShiftBtn.BorderSizePixel = 0
 clearShiftBtn.AutoButtonColor = true
 clearShiftBtn.Parent = ScrollContainer
 
@@ -813,15 +939,7 @@ CloseBtn.MouseButton1Click:Connect(function()
     settings.espEnabled = false
     settings.shiftLockActive = false
     ToggleHitboxes(false)
-    
-    for _, player in pairs(Players:GetPlayers()) do
-        if player ~= Player then
-            local highlight = player:FindFirstChild("ESP_Highlight")
-            if highlight then highlight:Destroy() end
-            local billboard = player.Character and player.Character:FindFirstChild("ESP_Billboard")
-            if billboard then billboard:Destroy() end
-        end
-    end
+    ClearESP()
     
     roleCache = {}
     currentMurderer = nil
@@ -837,18 +955,19 @@ end)
 -- === ОБНОВЛЕНИЕ ===
 -- ============================================
 
+-- Обновление ESP
 RunService.Heartbeat:Connect(function()
     if guiClosed then return end
-    if settings.espEnabled then
-        UpdateESP()
-    end
+    UpdateESP()
 end)
 
+-- Обновление ролей
 RunService.Stepped:Connect(function()
     if guiClosed then return end
     UpdateRoleCache()
 end)
 
+-- При добавлении игрока
 Players.PlayerAdded:Connect(function(player)
     if guiClosed then return end
     roleCache[player] = nil
@@ -856,6 +975,7 @@ Players.PlayerAdded:Connect(function(player)
     UpdateRoleCache()
 end)
 
+-- При удалении игрока
 Players.PlayerRemoving:Connect(function(player)
     if guiClosed then return end
     roleCache[player] = nil
@@ -863,6 +983,16 @@ Players.PlayerRemoving:Connect(function(player)
     UpdateRoleCache()
 end)
 
+-- Очистка ролей при респавне (CharacterAdded)
+for _, player in pairs(Players:GetPlayers()) do
+    if player ~= Player then
+        player.CharacterAdded:Connect(function()
+            ClearPlayerRole(player)
+        end)
+    end
+end
+
+-- Подписываемся на изменения в Backpack
 for _, player in pairs(Players:GetPlayers()) do
     if player ~= Player then
         local backpack = player:FindFirstChild("Backpack")
@@ -882,9 +1012,27 @@ for _, player in pairs(Players:GetPlayers()) do
                     end
                 end
             end)
+            
+            backpack.ChildRemoved:Connect(function()
+                -- Очищаем кеш при потере оружия (возможно респавн)
+                ClearPlayerRole(player)
+            end)
         end
     end
 end
+
+-- Обновляем хитбокс при смене убийцы
+RunService.Heartbeat:Connect(function()
+    if guiClosed then return end
+    if settings.hitboxEnabled then
+        -- Проверяем, изменился ли убийца
+        local newMurderer = currentMurderer
+        if newMurderer ~= knifeHitbox and knifeHitbox then
+            -- Убийца изменился - пересоздаём хитбокс
+            CreateKnifeHitbox()
+        end
+    end
+end)
 
 UpdatePlayerList()
 UpdateRoleCache()
@@ -894,14 +1042,15 @@ print("========================================")
 print("🔪 MM2 ESP + Shift Lock загружен!")
 print("========================================")
 print("📌 Функции:")
-print("   👁️ ESP - обводка игроков + имена + роли")
-print("   🎯 Hitbox - увеличенные головы")
+print("   👁️ ESP - обводка + имена + роли")
+print("   🔪 Hitbox - зона удара ножа")
 print("   🎯 Shift Lock - выбор игрока из списка")
 print("   📋 Копирование ников - кнопка 📋")
 print("")
-print("🔍 Новая логика ролей:")
+print("🔍 Определение ролей:")
 print("   • Убийца = Knife в Backpack")
 print("   • Шериф = Revolver в Backpack")
+print("   • Роли ОБНОВЛЯЮТСЯ при респавне")
 print("")
 print("📌 Инфо-панель в левом верхнем углу:")
 print("   • Показывает убийцу и шерифа")
