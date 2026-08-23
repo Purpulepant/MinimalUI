@@ -1,10 +1,9 @@
 --[[
     MM2 ESP + Hitbox + Shift Lock Script
-    - Обводка Highlight вместо окон
-    - Определение ролей по Backpack (Knife/Revolver)
-    - Панель с убийцей и шерифом (копирование ника)
+    - Обводка Highlight
+    - Определение ролей по Backpack
+    - Панель с убийцей и шерифом
     - Хитбокс удара ножа
-    - Очистка ролей при респавне
 ]]
 
 pcall(function()
@@ -16,29 +15,6 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Mouse = Player:GetMouse()
 local CoreGui = game:GetService("CoreGui")
-local StarterGui = game:GetService("StarterGui")
-
--- Проверяем ClipboardService
-local hasClipboard = pcall(function()
-    return game:GetService("ClipboardService")
-end)
-local ClipboardService = hasClipboard and game:GetService("ClipboardService") or nil
-
-function CopyToClipboard(text)
-    if ClipboardService then
-        pcall(function()
-            ClipboardService:SetClipboard(text)
-            print("📋 Скопировано: " .. text)
-        end)
-    elseif setclipboard then
-        pcall(function()
-            setclipboard(text)
-            print("📋 Скопировано через setclipboard: " .. text)
-        end)
-    else
-        print("📋 [СКОПИРУЙТЕ ВРУЧНУЮ] " .. text)
-    end
-end
 
 -- Удаляем старый GUI
 local oldGui = CoreGui:FindFirstChild("MM2ESP")
@@ -49,9 +25,6 @@ local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "MM2ESP"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = CoreGui
-
-local StarterGuiCopy = ScreenGui:Clone()
-StarterGuiCopy.Parent = StarterGui
 
 -- ============================================
 -- === ПЕРЕМЕННЫЕ ===
@@ -64,24 +37,20 @@ local settings = {
     shiftLockActive = false
 }
 
-local espObjects = {}  -- Все объекты ESP (обводки + биллборды)
-local hitboxObjects = {}
+local espObjects = {}
 local isMinimized = false
 local isDragging = false
 local dragStart = nil
 local startPos = nil
 local guiClosed = false
 
--- Кеш ролей
 local roleCache = {}
 local currentMurderer = nil
 local currentSheriff = nil
 
--- Для хитбокса удара
 local knifeHitbox = nil
 local knifeHitboxConnection = nil
 
--- Цвета ролей
 local ROLE_COLORS = {
     Murderer = Color3.fromRGB(255, 0, 0),
     Sheriff = Color3.fromRGB(0, 100, 255),
@@ -139,7 +108,6 @@ function GetPlayerRole(player)
     return role
 end
 
--- Очистка ролей при респавне
 function ClearPlayerRole(player)
     if player then
         roleCache[player] = nil
@@ -167,11 +135,10 @@ function UpdateRoleCache()
 end
 
 -- ============================================
--- === ESP (ОБВОДКА) ===
+-- === ESP ===
 -- ============================================
 
 function ClearESP()
-    -- Удаляем все объекты ESP
     for _, obj in pairs(espObjects) do
         if obj and obj:IsDescendantOf(game) then
             obj:Destroy()
@@ -179,7 +146,6 @@ function ClearESP()
     end
     espObjects = {}
     
-    -- Также удаляем Highlight и Billboard напрямую
     for _, player in pairs(Players:GetPlayers()) do
         if player ~= Player then
             local highlight = player:FindFirstChild("ESP_Highlight")
@@ -195,7 +161,6 @@ end
 function UpdateESP()
     if guiClosed then return end
     
-    -- Если ESP выключен - удаляем всё
     if not settings.espEnabled then
         ClearESP()
         return
@@ -204,26 +169,14 @@ function UpdateESP()
     for _, player in pairs(Players:GetPlayers()) do
         if player ~= Player then
             local character = player.Character
-            if not character then 
-                -- Если персонажа нет - удаляем старые объекты ESP
-                for i, obj in pairs(espObjects) do
-                    if obj and obj.Name == "ESP_Highlight_" .. player.Name then
-                        obj:Destroy()
-                        espObjects[i] = nil
-                    end
-                end
-                continue 
-            end
+            if not character then continue end
             
-            -- Удаляем старую обводку
             local oldHighlight = player:FindFirstChild("ESP_Highlight")
             if oldHighlight then oldHighlight:Destroy() end
             
-            -- Удаляем старый биллборд
             local oldBillboard = character:FindFirstChild("ESP_Billboard")
             if oldBillboard then oldBillboard:Destroy() end
             
-            -- Создаём обводку
             local highlight = Instance.new("Highlight")
             highlight.Name = "ESP_Highlight"
             highlight.Parent = character
@@ -235,7 +188,6 @@ function UpdateESP()
             highlight.FillColor = ROLE_COLORS[role] or Color3.fromRGB(255, 255, 255)
             table.insert(espObjects, highlight)
             
-            -- Создаём биллборд с именем и ролью
             local billboard = Instance.new("BillboardGui")
             billboard.Name = "ESP_Billboard"
             billboard.Size = UDim2.new(0, 200, 0, 30)
@@ -246,7 +198,6 @@ function UpdateESP()
             table.insert(espObjects, billboard)
             
             local label = Instance.new("TextLabel")
-            label.Name = "InfoLabel"
             label.Size = UDim2.new(1, 0, 1, 0)
             label.BackgroundTransparency = 1
             label.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -274,11 +225,10 @@ function UpdateESP()
 end
 
 -- ============================================
--- === ХИТБОКС УДАРА НОЖА ===
+-- === ХИТБОКС УДАРА ===
 -- ============================================
 
 function CreateKnifeHitbox()
-    -- Удаляем старый хитбокс
     if knifeHitbox then
         knifeHitbox:Destroy()
         knifeHitbox = nil
@@ -290,11 +240,9 @@ function CreateKnifeHitbox()
     
     if not settings.hitboxEnabled then return end
     
-    -- Ищем убийцу
     local murderer = currentMurderer
     if not murderer or not murderer.Character then return end
     
-    -- Ищем нож в руках убийцы
     local knife = nil
     for _, child in pairs(murderer.Character:GetChildren()) do
         if child:IsA("Tool") and (child.Name:lower():find("knife") or child.Name:lower():find("blade")) then
@@ -305,7 +253,6 @@ function CreateKnifeHitbox()
     
     if not knife then return end
     
-    -- Создаём хитбокс (сферу вокруг ножа)
     local hitbox = Instance.new("Part")
     hitbox.Name = "KnifeHitbox"
     hitbox.Size = Vector3.new(8, 8, 8)
@@ -317,9 +264,7 @@ function CreateKnifeHitbox()
     hitbox.CanCollide = false
     hitbox.Parent = workspace
     
-    -- Создаём свечение
     local highlight = Instance.new("Highlight")
-    highlight.Name = "HitboxHighlight"
     highlight.Parent = hitbox
     highlight.FillColor = Color3.fromRGB(255, 0, 0)
     highlight.FillTransparency = 0.3
@@ -328,7 +273,6 @@ function CreateKnifeHitbox()
     
     knifeHitbox = hitbox
     
-    -- Обновляем позицию хитбокса
     knifeHitboxConnection = RunService.Heartbeat:Connect(function()
         if not settings.hitboxEnabled or not knife or not knife.Parent then
             if knifeHitbox then
@@ -348,16 +292,6 @@ function CreateKnifeHitbox()
         else
             hitbox.CFrame = knife.CFrame
         end
-        
-        -- Меняем размер в зависимости от анимации (если есть)
-        if knife:FindFirstChild("AnimationTrack") then
-            local anim = knife.AnimationTrack
-            if anim.IsPlaying then
-                hitbox.Size = Vector3.new(12, 12, 12)
-            else
-                hitbox.Size = Vector3.new(8, 8, 8)
-            end
-        end
     end)
 end
 
@@ -366,7 +300,6 @@ function ToggleHitboxes(enabled)
     
     if enabled then
         CreateKnifeHitbox()
-        print("🔪 Хитбокс удара включён")
     else
         if knifeHitbox then
             knifeHitbox:Destroy()
@@ -376,7 +309,6 @@ function ToggleHitboxes(enabled)
             knifeHitboxConnection:Disconnect()
             knifeHitboxConnection = nil
         end
-        print("🔪 Хитбокс удара выключен")
     end
 end
 
@@ -391,7 +323,7 @@ local sheriffLabel = nil
 function CreateInfoPanel()
     infoPanel = Instance.new("Frame")
     infoPanel.Name = "InfoPanel"
-    infoPanel.Size = UDim2.new(0, 250, 0, 80)
+    infoPanel.Size = UDim2.new(0, 200, 0, 60)
     infoPanel.Position = UDim2.new(0, 10, 0, 50)
     infoPanel.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
     infoPanel.BackgroundTransparency = 0.15
@@ -404,144 +336,54 @@ function CreateInfoPanel()
     panelCorner.Parent = infoPanel
     
     local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, 0, 0, 20)
+    title.Size = UDim2.new(1, 0, 0, 18)
     title.Position = UDim2.new(0, 0, 0, 0)
     title.BackgroundTransparency = 1
-    title.Text = "🎯 ИНФОРМАЦИЯ О РОЛЯХ"
+    title.Text = "🎯 РОЛИ"
     title.TextColor3 = Color3.fromRGB(255, 255, 255)
     title.TextSize = 12
     title.Font = Enum.Font.GothamBold
     title.Parent = infoPanel
     
-    -- Убийца
-    local murdererFrame = Instance.new("Frame")
-    murdererFrame.Size = UDim2.new(1, 0, 0, 28)
-    murdererFrame.Position = UDim2.new(0, 0, 0, 22)
-    murdererFrame.BackgroundTransparency = 1
-    murdererFrame.Parent = infoPanel
-    
-    local murdererIcon = Instance.new("TextLabel")
-    murdererIcon.Size = UDim2.new(0, 20, 1, 0)
-    murdererIcon.Position = UDim2.new(0, 5, 0, 0)
-    murdererIcon.BackgroundTransparency = 1
-    murdererIcon.Text = "🔪"
-    murdererIcon.TextColor3 = Color3.fromRGB(255, 255, 255)
-    murdererIcon.TextSize = 16
-    murdererIcon.Font = Enum.Font.Gotham
-    murdererIcon.Parent = murdererFrame
-    
-    murdererLabel = Instance.new("TextButton")
-    murdererLabel.Size = UDim2.new(0, 180, 1, 0)
-    murdererLabel.Position = UDim2.new(0, 30, 0, 0)
+    murdererLabel = Instance.new("TextLabel")
+    murdererLabel.Size = UDim2.new(1, 0, 0, 20)
+    murdererLabel.Position = UDim2.new(0, 5, 0, 20)
     murdererLabel.BackgroundTransparency = 1
-    murdererLabel.Text = "Убийца: Неизвестен"
+    murdererLabel.Text = "🔪 Убийца: Неизвестен"
     murdererLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
     murdererLabel.TextSize = 13
     murdererLabel.TextXAlignment = Enum.TextXAlignment.Left
-    murdererLabel.Font = Enum.Font.GothamBold
-    murdererLabel.BorderSizePixel = 0
-    murdererLabel.Parent = murdererFrame
+    murdererLabel.Font = Enum.Font.Gotham
+    murdererLabel.Parent = infoPanel
     
-    local copyMurdererBtn = Instance.new("TextButton")
-    copyMurdererBtn.Size = UDim2.new(0, 30, 1, -4)
-    copyMurdererBtn.Position = UDim2.new(1, -35, 0, 2)
-    copyMurdererBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
-    copyMurdererBtn.Text = "📋"
-    copyMurdererBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    copyMurdererBtn.TextSize = 12
-    copyMurdererBtn.Font = Enum.Font.GothamBold
-    copyMurdererBtn.BorderSizePixel = 0
-    copyMurdererBtn.AutoButtonColor = true
-    copyMurdererBtn.Parent = murdererFrame
-    
-    local copyCorner = Instance.new("UICorner")
-    copyCorner.CornerRadius = UDim.new(0, 4)
-    copyCorner.Parent = copyMurdererBtn
-    
-    copyMurdererBtn.MouseButton1Click:Connect(function()
-        if currentMurderer then
-            CopyToClipboard(currentMurderer.Name)
-            copyMurdererBtn.Text = "✅"
-            task.wait(0.5)
-            copyMurdererBtn.Text = "📋"
-        else
-            print("❌ Убийца не найден")
-        end
-    end)
-    
-    -- Шериф
-    local sheriffFrame = Instance.new("Frame")
-    sheriffFrame.Size = UDim2.new(1, 0, 0, 28)
-    sheriffFrame.Position = UDim2.new(0, 0, 0, 50)
-    sheriffFrame.BackgroundTransparency = 1
-    sheriffFrame.Parent = infoPanel
-    
-    local sheriffIcon = Instance.new("TextLabel")
-    sheriffIcon.Size = UDim2.new(0, 20, 1, 0)
-    sheriffIcon.Position = UDim2.new(0, 5, 0, 0)
-    sheriffIcon.BackgroundTransparency = 1
-    sheriffIcon.Text = "⭐"
-    sheriffIcon.TextColor3 = Color3.fromRGB(255, 255, 255)
-    sheriffIcon.TextSize = 16
-    sheriffIcon.Font = Enum.Font.Gotham
-    sheriffIcon.Parent = sheriffFrame
-    
-    sheriffLabel = Instance.new("TextButton")
-    sheriffLabel.Size = UDim2.new(0, 180, 1, 0)
-    sheriffLabel.Position = UDim2.new(0, 30, 0, 0)
+    sheriffLabel = Instance.new("TextLabel")
+    sheriffLabel.Size = UDim2.new(1, 0, 0, 20)
+    sheriffLabel.Position = UDim2.new(0, 5, 0, 40)
     sheriffLabel.BackgroundTransparency = 1
-    sheriffLabel.Text = "Шериф: Неизвестен"
+    sheriffLabel.Text = "⭐ Шериф: Неизвестен"
     sheriffLabel.TextColor3 = Color3.fromRGB(100, 150, 255)
     sheriffLabel.TextSize = 13
     sheriffLabel.TextXAlignment = Enum.TextXAlignment.Left
-    sheriffLabel.Font = Enum.Font.GothamBold
-    sheriffLabel.BorderSizePixel = 0
-    sheriffLabel.Parent = sheriffFrame
-    
-    local copySheriffBtn = Instance.new("TextButton")
-    copySheriffBtn.Size = UDim2.new(0, 30, 1, -4)
-    copySheriffBtn.Position = UDim2.new(1, -35, 0, 2)
-    copySheriffBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
-    copySheriffBtn.Text = "📋"
-    copySheriffBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    copySheriffBtn.TextSize = 12
-    copySheriffBtn.Font = Enum.Font.GothamBold
-    copySheriffBtn.BorderSizePixel = 0
-    copySheriffBtn.AutoButtonColor = true
-    copySheriffBtn.Parent = sheriffFrame
-    
-    local copyCorner2 = Instance.new("UICorner")
-    copyCorner2.CornerRadius = UDim.new(0, 4)
-    copyCorner2.Parent = copySheriffBtn
-    
-    copySheriffBtn.MouseButton1Click:Connect(function()
-        if currentSheriff then
-            CopyToClipboard(currentSheriff.Name)
-            copySheriffBtn.Text = "✅"
-            task.wait(0.5)
-            copySheriffBtn.Text = "📋"
-        else
-            print("❌ Шериф не найден")
-        end
-    end)
+    sheriffLabel.Font = Enum.Font.Gotham
+    sheriffLabel.Parent = infoPanel
 end
 
 function UpdateInfoPanel()
     if not infoPanel then return end
     
     if currentMurderer then
-        murdererLabel.Text = "Убийца: " .. currentMurderer.Name
+        murdererLabel.Text = "🔪 Убийца: " .. currentMurderer.Name
         murdererLabel.TextColor3 = Color3.fromRGB(255, 50, 50)
     else
-        murdererLabel.Text = "Убийца: Неизвестен"
+        murdererLabel.Text = "🔪 Убийца: Неизвестен"
         murdererLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
     end
     
     if currentSheriff then
-        sheriffLabel.Text = "Шериф: " .. currentSheriff.Name
+        sheriffLabel.Text = "⭐ Шериф: " .. currentSheriff.Name
         sheriffLabel.TextColor3 = Color3.fromRGB(50, 150, 255)
     else
-        sheriffLabel.Text = "Шериф: Неизвестен"
+        sheriffLabel.Text = "⭐ Шериф: Неизвестен"
         sheriffLabel.TextColor3 = Color3.fromRGB(100, 150, 255)
     end
 end
@@ -587,8 +429,8 @@ end)
 -- ============================================
 
 local MainFrame = Instance.new("Frame")
-MainFrame.Size = UDim2.new(0, 320, 0, 350)
-MainFrame.Position = UDim2.new(0.5, -160, 0.3, 0)
+MainFrame.Size = UDim2.new(0, 280, 0, 300)
+MainFrame.Position = UDim2.new(0.5, -140, 0.3, 0)
 MainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
 MainFrame.BackgroundTransparency = 0
 MainFrame.BorderSizePixel = 1
@@ -602,29 +444,29 @@ mainCorner.Parent = MainFrame
 
 -- Заголовок
 local TitleBar = Instance.new("Frame")
-TitleBar.Size = UDim2.new(1, 0, 0, 35)
+TitleBar.Size = UDim2.new(1, 0, 0, 30)
 TitleBar.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
 TitleBar.BorderSizePixel = 0
 TitleBar.Parent = MainFrame
 
 local TitleText = Instance.new("TextLabel")
-TitleText.Size = UDim2.new(0, 150, 1, 0)
+TitleText.Size = UDim2.new(0, 120, 1, 0)
 TitleText.Position = UDim2.new(0, 10, 0, 0)
 TitleText.BackgroundTransparency = 1
 TitleText.Text = "🔪 MM2 ESP"
 TitleText.TextColor3 = Color3.fromRGB(255, 255, 255)
-TitleText.TextSize = 16
+TitleText.TextSize = 15
 TitleText.TextXAlignment = Enum.TextXAlignment.Left
 TitleText.Font = Enum.Font.GothamBold
 TitleText.Parent = TitleBar
 
 local MinimizeBtn = Instance.new("TextButton")
-MinimizeBtn.Size = UDim2.new(0, 26, 0, 26)
-MinimizeBtn.Position = UDim2.new(1, -58, 0, 4)
+MinimizeBtn.Size = UDim2.new(0, 22, 0, 22)
+MinimizeBtn.Position = UDim2.new(1, -50, 0, 4)
 MinimizeBtn.BackgroundColor3 = Color3.fromRGB(255, 180, 50)
 MinimizeBtn.Text = "−"
 MinimizeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-MinimizeBtn.TextSize = 18
+MinimizeBtn.TextSize = 16
 MinimizeBtn.Font = Enum.Font.GothamBold
 MinimizeBtn.BorderSizePixel = 0
 MinimizeBtn.AutoButtonColor = true
@@ -635,12 +477,12 @@ minCorner.CornerRadius = UDim.new(0, 4)
 minCorner.Parent = MinimizeBtn
 
 local CloseBtn = Instance.new("TextButton")
-CloseBtn.Size = UDim2.new(0, 26, 0, 26)
-CloseBtn.Position = UDim2.new(1, -28, 0, 4)
+CloseBtn.Size = UDim2.new(0, 22, 0, 22)
+CloseBtn.Position = UDim2.new(1, -26, 0, 4)
 CloseBtn.BackgroundColor3 = Color3.fromRGB(255, 70, 70)
 CloseBtn.Text = "✕"
 CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-CloseBtn.TextSize = 14
+CloseBtn.TextSize = 13
 CloseBtn.Font = Enum.Font.GothamBold
 CloseBtn.BorderSizePixel = 0
 CloseBtn.AutoButtonColor = true
@@ -652,24 +494,23 @@ closeCorner.Parent = CloseBtn
 
 -- Контент
 local ContentContainer = Instance.new("Frame")
-ContentContainer.Size = UDim2.new(1, 0, 1, -50)
-ContentContainer.Position = UDim2.new(0, 0, 0, 45)
+ContentContainer.Size = UDim2.new(1, -10, 1, -40)
+ContentContainer.Position = UDim2.new(0, 5, 0, 35)
 ContentContainer.BackgroundTransparency = 1
 ContentContainer.ClipsDescendants = true
 ContentContainer.Parent = MainFrame
 
 local ScrollContainer = Instance.new("ScrollingFrame")
-ScrollContainer.Size = UDim2.new(1, -10, 1, -5)
-ScrollContainer.Position = UDim2.new(0, 5, 0, 0)
+ScrollContainer.Size = UDim2.new(1, 0, 1, 0)
 ScrollContainer.BackgroundTransparency = 1
 ScrollContainer.BorderSizePixel = 0
-ScrollContainer.ScrollBarThickness = 6
+ScrollContainer.ScrollBarThickness = 4
 ScrollContainer.ScrollBarImageColor3 = Color3.fromRGB(80, 80, 80)
 ScrollContainer.CanvasSize = UDim2.new(0, 0, 0, 0)
 ScrollContainer.Parent = ContentContainer
 
 local layout = Instance.new("UIListLayout")
-layout.Padding = UDim.new(0, 6)
+layout.Padding = UDim.new(0, 5)
 layout.SortOrder = Enum.SortOrder.LayoutOrder
 layout.Parent = ScrollContainer
 
@@ -686,14 +527,14 @@ updateCanvas()
 -- === ФУНКЦИИ СОЗДАНИЯ ===
 -- ============================================
 
-function CreateToggle(text, color, initialState, callback)
+function CreateToggle(text, initialState, callback)
     local container = Instance.new("Frame")
-    container.Size = UDim2.new(1, 0, 0, 35)
+    container.Size = UDim2.new(1, 0, 0, 30)
     container.BackgroundTransparency = 1
     container.Parent = ScrollContainer
     
     local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(0, 180, 1, 0)
+    label.Size = UDim2.new(0, 160, 1, 0)
     label.Position = UDim2.new(0, 0, 0, 0)
     label.BackgroundTransparency = 1
     label.Text = text
@@ -704,12 +545,12 @@ function CreateToggle(text, color, initialState, callback)
     label.Parent = container
     
     local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0, 60, 1, -4)
-    btn.Position = UDim2.new(1, -65, 0, 2)
+    btn.Size = UDim2.new(0, 55, 1, -4)
+    btn.Position = UDim2.new(1, -60, 0, 2)
     btn.BackgroundColor3 = initialState and Color3.fromRGB(70, 200, 70) or Color3.fromRGB(60, 60, 60)
     btn.Text = initialState and "ON" or "OFF"
     btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    btn.TextSize = 12
+    btn.TextSize = 11
     btn.Font = Enum.Font.GothamBold
     btn.BorderSizePixel = 0
     btn.AutoButtonColor = true
@@ -744,20 +585,18 @@ end
 -- ============================================
 
 -- ESP Toggle
-local espToggle = CreateToggle("👁️ ESP (обводка + имена)", Color3.fromRGB(60, 60, 60), true, function(on)
+CreateToggle("👁️ ESP (обводка + имена)", true, function(on)
     settings.espEnabled = on
     if not on then
         ClearESP()
     else
         UpdateESP()
     end
-    print("ESP: " .. (on and "ВКЛ" or "ВЫКЛ"))
 end)
 
 -- Hitbox Toggle
-local hitboxToggle = CreateToggle("🔪 Hitbox (зона удара ножа)", Color3.fromRGB(60, 60, 60), false, function(on)
+CreateToggle("🔪 Hitbox (зона удара)", false, function(on)
     ToggleHitboxes(on)
-    print("Hitbox: " .. (on and "ВКЛ" or "ВЫКЛ"))
 end)
 
 -- Разделитель
@@ -768,16 +607,16 @@ divider.Parent = ScrollContainer
 
 -- Список игроков
 local playerListLabel = Instance.new("TextLabel")
-playerListLabel.Size = UDim2.new(1, 0, 0, 20)
+playerListLabel.Size = UDim2.new(1, 0, 0, 18)
 playerListLabel.BackgroundTransparency = 1
-playerListLabel.Text = "🎯 Выберите цель для Shift Lock:"
+playerListLabel.Text = "🎯 Shift Lock цель:"
 playerListLabel.TextColor3 = Color3.fromRGB(180, 180, 180)
-playerListLabel.TextSize = 12
+playerListLabel.TextSize = 11
 playerListLabel.Font = Enum.Font.Gotham
 playerListLabel.Parent = ScrollContainer
 
 local playerListContainer = Instance.new("Frame")
-playerListContainer.Size = UDim2.new(1, 0, 0, 100)
+playerListContainer.Size = UDim2.new(1, 0, 0, 80)
 playerListContainer.BackgroundTransparency = 1
 playerListContainer.ClipsDescendants = true
 playerListContainer.Parent = ScrollContainer
@@ -786,13 +625,13 @@ local playerScroll = Instance.new("ScrollingFrame")
 playerScroll.Size = UDim2.new(1, 0, 1, 0)
 playerScroll.BackgroundTransparency = 1
 playerScroll.BorderSizePixel = 0
-playerScroll.ScrollBarThickness = 4
+playerScroll.ScrollBarThickness = 3
 playerScroll.ScrollBarImageColor3 = Color3.fromRGB(80, 80, 80)
 playerScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 playerScroll.Parent = playerListContainer
 
 local playerLayout = Instance.new("UIListLayout")
-playerLayout.Padding = UDim.new(0, 4)
+playerLayout.Padding = UDim.new(0, 3)
 playerLayout.SortOrder = Enum.SortOrder.LayoutOrder
 playerLayout.Parent = playerScroll
 
@@ -817,17 +656,17 @@ function UpdatePlayerList()
     for _, player in pairs(Players:GetPlayers()) do
         if player ~= Player then
             local btn = Instance.new("TextButton")
-            btn.Size = UDim2.new(1, 0, 0, 22)
+            btn.Size = UDim2.new(1, 0, 0, 20)
             btn.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
             
             local role = GetPlayerRole(player)
             local roleNames = {
-                Murderer = "🔪 Убийца",
-                Sheriff = "⭐ Шериф",
-                Innocent = "👤 Мирный"
+                Murderer = "🔪",
+                Sheriff = "⭐",
+                Innocent = "👤"
             }
             
-            btn.Text = player.Name .. " (" .. roleNames[role] .. ")"
+            btn.Text = player.Name .. " " .. roleNames[role]
             btn.TextColor3 = Color3.fromRGB(255, 255, 255)
             btn.TextSize = 11
             btn.Font = Enum.Font.Gotham
@@ -858,12 +697,13 @@ function UpdatePlayerList()
 end
 
 local clearShiftBtn = Instance.new("TextButton")
-clearShiftBtn.Size = UDim2.new(1, 0, 0, 30)
+clearShiftBtn.Size = UDim2.new(1, 0, 0, 25)
 clearShiftBtn.BackgroundColor3 = Color3.fromRGB(150, 50, 50)
 clearShiftBtn.Text = "❌ Сбросить Shift Lock"
 clearShiftBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-clearShiftBtn.TextSize = 13
-clearShiftBtn.Font = Enum.Font.GothamBoldclearShiftBtn.BorderSizePixel = 0
+clearShiftBtn.TextSize = 12
+clearShiftBtn.Font = Enum.Font.GothamBold
+clearShiftBtn.BorderSizePixel = 0
 clearShiftBtn.AutoButtonColor = true
 clearShiftBtn.Parent = ScrollContainer
 
@@ -879,12 +719,6 @@ clearShiftBtn.MouseButton1Click:Connect(function()
         end
     end
 end)
-
--- ============================================
--- === СОЗДАНИЕ ИНФО ПАНЕЛИ ===
--- ============================================
-
-CreateInfoPanel()
 
 -- ============================================
 -- === УПРАВЛЕНИЕ ОКНОМ ===
@@ -920,18 +754,18 @@ end)
 MinimizeBtn.MouseButton1Click:Connect(function()
     isMinimized = not isMinimized
     if isMinimized then
-        MainFrame.Size = UDim2.new(0, 120, 0, 35)
+        MainFrame.Size = UDim2.new(0, 100, 0, 30)
         ContentContainer.Visible = false
         MinimizeBtn.Text = "+"
     else
-        MainFrame.Size = UDim2.new(0, 320, 0, 350)
+        MainFrame.Size = UDim2.new(0, 280, 0, 300)
         ContentContainer.Visible = true
         MinimizeBtn.Text = "−"
     end
 end)
 
 -- ============================================
--- === ЗАКРЫТИЕ ОКНА ===
+-- === ЗАКРЫТИЕ ===
 -- ============================================
 
 CloseBtn.MouseButton1Click:Connect(function()
@@ -946,8 +780,6 @@ CloseBtn.MouseButton1Click:Connect(function()
     currentSheriff = nil
     
     ScreenGui:Destroy()
-    if StarterGuiCopy then StarterGuiCopy:Destroy() end
-    
     print("🔪 MM2 ESP закрыт")
 end)
 
@@ -955,19 +787,18 @@ end)
 -- === ОБНОВЛЕНИЕ ===
 -- ============================================
 
--- Обновление ESP
+CreateInfoPanel()
+
 RunService.Heartbeat:Connect(function()
     if guiClosed then return end
     UpdateESP()
 end)
 
--- Обновление ролей
 RunService.Stepped:Connect(function()
     if guiClosed then return end
     UpdateRoleCache()
 end)
 
--- При добавлении игрока
 Players.PlayerAdded:Connect(function(player)
     if guiClosed then return end
     roleCache[player] = nil
@@ -975,7 +806,6 @@ Players.PlayerAdded:Connect(function(player)
     UpdateRoleCache()
 end)
 
--- При удалении игрока
 Players.PlayerRemoving:Connect(function(player)
     if guiClosed then return end
     roleCache[player] = nil
@@ -983,18 +813,12 @@ Players.PlayerRemoving:Connect(function(player)
     UpdateRoleCache()
 end)
 
--- Очистка ролей при респавне (CharacterAdded)
 for _, player in pairs(Players:GetPlayers()) do
     if player ~= Player then
         player.CharacterAdded:Connect(function()
             ClearPlayerRole(player)
         end)
-    end
-end
-
--- Подписываемся на изменения в Backpack
-for _, player in pairs(Players:GetPlayers()) do
-    if player ~= Player then
+        
         local backpack = player:FindFirstChild("Backpack")
         if backpack then
             backpack.ChildAdded:Connect(function(child)
@@ -1014,21 +838,17 @@ for _, player in pairs(Players:GetPlayers()) do
             end)
             
             backpack.ChildRemoved:Connect(function()
-                -- Очищаем кеш при потере оружия (возможно респавн)
                 ClearPlayerRole(player)
             end)
         end
     end
 end
 
--- Обновляем хитбокс при смене убийцы
 RunService.Heartbeat:Connect(function()
     if guiClosed then return end
     if settings.hitboxEnabled then
-        -- Проверяем, изменился ли убийца
         local newMurderer = currentMurderer
         if newMurderer ~= knifeHitbox and knifeHitbox then
-            -- Убийца изменился - пересоздаём хитбокс
             CreateKnifeHitbox()
         end
     end
@@ -1039,22 +859,17 @@ UpdateRoleCache()
 UpdateESP()
 
 print("========================================")
-print("🔪 MM2 ESP + Shift Lock загружен!")
+print("🔪 MM2 ESP загружен!")
 print("========================================")
 print("📌 Функции:")
 print("   👁️ ESP - обводка + имена + роли")
 print("   🔪 Hitbox - зона удара ножа")
-print("   🎯 Shift Lock - выбор игрока из списка")
-print("   📋 Копирование ников - кнопка 📋")
+print("   🎯 Shift Lock - выбор игрока")
 print("")
-print("🔍 Определение ролей:")
-print("   • Убийца = Knife в Backpack")
-print("   • Шериф = Revolver в Backpack")
-print("   • Роли ОБНОВЛЯЮТСЯ при респавне")
-print("")
-print("📌 Инфо-панель в левом верхнем углу:")
-print("   • Показывает убийцу и шерифа")
-print("   • Кнопка 📋 копирует ник")
+print("🔍 Роли определяются по Backpack:")
+print("   • Убийца = Knife")
+print("   • Шериф = Revolver")
+print("   • Роли обновляются при респавне")
 print("========================================")
 
-end) -- Конец pcall
+end)
